@@ -139,6 +139,65 @@ public sealed class FamilySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task Deleting_only_december_keeps_november_and_december_can_be_started_again_on_both_phones()
+    {
+        var (asha, ravi, group) = await GroupOfTwoAsync();
+        var (list, _) = await GroceriesAsync(asha, group.Id);
+        _clock.Set(new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero));
+        await asha.Lists.StartMonthAsync(list.Id, Dec);
+        await Rounds(asha, ravi);
+        Assert.Equal(["Milk", "Basmati rice 5kg", "Bananas"], await ravi.NamesAsync(list.Id, Dec));
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await asha.Lists.DeleteMonthAsync(list.Id, Dec);
+        await Rounds(asha, ravi);
+
+        foreach (var phone in new[] { asha, ravi })
+        {
+            Assert.Null(await phone.Lists.MonthAsync(list.Id, Dec));
+            Assert.Equal(["Milk", "Basmati rice 5kg", "Bananas"], await phone.NamesAsync(list.Id, Nov));
+            Assert.Single(await phone.Lists.ListsAsync(group.Id));
+        }
+
+        // Started again: the new copy must beat the deletion on the other phone, not lose to it.
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await asha.Lists.AddItemAsync(list.Id, (await asha.Lists.MonthAsync(list.Id, Nov))!.Id, "Eggs");
+        await Rounds(asha, ravi);
+        await ravi.Lists.StartMonthAsync(list.Id, Dec);
+        await Rounds(asha, ravi);
+        Assert.Equal(["Milk", "Basmati rice 5kg", "Bananas", "Eggs"], await asha.NamesAsync(list.Id, Dec));
+        Assert.Equal(["Milk", "Basmati rice 5kg", "Bananas", "Eggs"], await ravi.NamesAsync(list.Id, Dec));
+        Assert.Empty(asha.Failures.Concat(ravi.Failures));
+    }
+
+    [Fact]
+    public async Task A_deleted_list_comes_back_with_all_its_months_on_both_phones()
+    {
+        var (asha, ravi, group) = await GroupOfTwoAsync();
+        var (list, _) = await GroceriesAsync(asha, group.Id);
+        await asha.Lists.StartMonthAsync(list.Id, Dec);
+        await Rounds(asha, ravi);
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await asha.Lists.DeleteListAsync(list.Id);
+        await Rounds(asha, ravi);
+        Assert.Empty(await ravi.Lists.ListsAsync(group.Id));
+        Assert.Equal("Groceries", Assert.Single(await ravi.Lists.DeletedListsAsync(group.Id)).Name);
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await ravi.Lists.RestoreListAsync(list.Id);
+        await Rounds(asha, ravi);
+
+        foreach (var phone in new[] { asha, ravi })
+        {
+            Assert.Single(await phone.Lists.ListsAsync(group.Id));
+            Assert.Empty(await phone.Lists.DeletedListsAsync(group.Id));
+            Assert.Equal(["Milk", "Basmati rice 5kg", "Bananas"], await phone.NamesAsync(list.Id, Nov));
+            Assert.Equal(2, (await phone.Lists.MonthsAsync(list.Id)).Count);
+        }
+    }
+
+    [Fact]
     public async Task A_confirmed_bill_puts_prices_and_new_items_on_both_phones_and_next_month_includes_them()
     {
         var (asha, ravi, group) = await GroupOfTwoAsync();

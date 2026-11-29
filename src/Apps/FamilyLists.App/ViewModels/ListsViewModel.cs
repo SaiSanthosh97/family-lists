@@ -15,6 +15,10 @@ public sealed record ListRow(string Id, string Name, ListKind Kind, string Statu
 public sealed partial class ListsViewModel(VaultHost host, AppSettings settings, SyncScheduler scheduler, Dialogs dialogs) : ObservableObject, ILoads
 {
     private IReadOnlyList<Family> _groups = [];
+    private IReadOnlyList<ShoppingList> _deleted = [];
+
+    [ObservableProperty]
+    public partial bool HasDeleted { get; set; }
 
     [ObservableProperty]
     public partial bool HasGroup { get; set; }
@@ -104,6 +108,8 @@ public sealed partial class ListsViewModel(VaultHost host, AppSettings settings,
         NoMonthly = Monthly.Count == 0;
         NoTodos = Todos.Count == 0;
         NoExpenses = ExpenseLists.Count == 0;
+        _deleted = await s.Lists.DeletedListsAsync(current.Id);
+        HasDeleted = _deleted.Count > 0;
 
         // A note shared while the app was closed: open Import now that the data is ready.
         if (Inbox.HasNote && !Waiting)
@@ -114,6 +120,26 @@ public sealed partial class ListsViewModel(VaultHost host, AppSettings settings,
 
     [RelayCommand]
     private Task ImportAsync() => Nav.ImportAsync();
+
+    /// <summary>Brings back a deleted list, with all its months and items, for everyone in the group.</summary>
+    [RelayCommand]
+    private async Task RecentlyDeletedAsync()
+    {
+        var labels = _deleted.Select((l, i) => $"{i + 1}. {l.Name} (deleted {l.UpdatedAt.ToLocalTime():d MMM})").ToArray();
+        var choice = await dialogs.ChooseAsync("Bring back a list", labels);
+        var index = Array.IndexOf(labels, choice);
+        if (index < 0)
+        {
+            return;
+        }
+
+        var list = _deleted[index];
+        if (await dialogs.ConfirmAsync("Bring back", $"Bring back \"{list.Name}\" with all its months, for everyone in the group?", "Bring back"))
+        {
+            await host.Services.Lists.RestoreListAsync(list.Id);
+            await LoadAsync();
+        }
+    }
 
     private async Task<(string, Color)> MonthStatusAsync(string listId, string now)
     {

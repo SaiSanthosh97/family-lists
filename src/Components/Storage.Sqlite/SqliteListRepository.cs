@@ -14,6 +14,12 @@ public sealed class SqliteListRepository(VaultDatabase db) : IListRepository
                 .OrderBy(l => l.Kind).ThenBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
             cancellationToken);
 
+    public Task<IReadOnlyList<ShoppingList>> DeletedListsAsync(string familyId, CancellationToken cancellationToken = default) =>
+        db.UseAsync<IReadOnlyList<ShoppingList>>(
+            c => c.Query("SELECT json FROM lists WHERE family_id = $f AND is_deleted = 1", r => FromJson<ShoppingList>(r.GetString(0)), ("$f", familyId))
+                .OrderByDescending(l => l.UpdatedAt).ToList(),
+            cancellationToken);
+
     public Task SaveListAsync(ShoppingList l, CancellationToken cancellationToken = default) =>
         db.UseAsync(c => c.Run(
             """

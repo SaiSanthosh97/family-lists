@@ -8,6 +8,9 @@ public interface IListRepository
     /// <summary>Lists of a group, not deleted.</summary>
     Task<IReadOnlyList<ShoppingList>> ListsAsync(string familyId, CancellationToken cancellationToken = default);
 
+    /// <summary>Deleted lists of a group, most recently deleted first.</summary>
+    Task<IReadOnlyList<ShoppingList>> DeletedListsAsync(string familyId, CancellationToken cancellationToken = default);
+
     Task SaveListAsync(ShoppingList list, CancellationToken cancellationToken = default);
 
     /// <summary>Includes deleted months (sync needs to compare versions).</summary>

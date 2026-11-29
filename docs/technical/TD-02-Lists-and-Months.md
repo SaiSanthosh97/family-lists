@@ -83,3 +83,5 @@ Notes apps share plain text. Google Keep writes a checklist as `☐ Milk` / `☑
 - notes as Keep, Samsung Notes and other apps share them: titles, checkboxes, bullets, numbering, quantities, commas, duplicates, and empty or huge input.
 
 The services are tested through real storage in `Storage.Sqlite.Tests`, and across phones in `Core.Sync.Tests`.
+
+**Deleting a month or a list.** `ListService.DeleteMonthAsync` deletes one month and its items (tombstones); the list and its other months stay. Starting that month again reuses the derived ids, so `StartMonthAsync` stamps real versions instead of the seed version when a deleted month record exists, or the deletion would win on the other phones. `DeleteListAsync` only marks the list deleted; its months and items are kept, and `RestoreListAsync` ("Recently deleted" on the Lists tab) brings it all back with a newer version.

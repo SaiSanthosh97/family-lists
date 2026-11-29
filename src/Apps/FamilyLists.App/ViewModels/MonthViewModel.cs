@@ -411,7 +411,9 @@ public sealed partial class MonthViewModel(VaultHost host, BillReading reading, 
     private async Task MenuAsync()
     {
         const string rename = "Rename list", delete = "Delete list", spending = "Spending";
-        switch (await dialogs.ChooseAsync(Title, spending, rename, delete))
+        var deleteMonth = $"Delete {Period.Label(_period)} only";
+        string[] options = _month is null ? [spending, rename, delete] : [spending, rename, deleteMonth, delete];
+        switch (await dialogs.ChooseAsync(Title, options))
         {
             case spending:
                 await SpendingAsync();
@@ -420,7 +422,12 @@ public sealed partial class MonthViewModel(VaultHost host, BillReading reading, 
                 await host.Services.Lists.RenameListAsync(_listId, name);
                 await LoadAsync();
                 break;
-            case delete when await dialogs.ConfirmAsync(delete, $"Delete \"{Title}\" and all its months, bills and spending, for everyone in the group? This can't be undone.", "Delete"):
+            case var choice when choice == deleteMonth && await dialogs.ConfirmAsync(deleteMonth,
+                $"Delete {Period.Label(_period)} of \"{Title}\" with its items and bills, for everyone in the group? The other months stay, and you can start {Period.Label(_period)} again afterwards.", "Delete month"):
+                await host.Services.Lists.DeleteMonthAsync(_listId, _period);
+                await LoadAsync();
+                break;
+            case delete when await dialogs.ConfirmAsync(delete, $"Delete the whole \"{Title}\" list, every month of it, for everyone in the group? To remove just one month, use \"{deleteMonth}\" instead. A deleted list can be brought back from \"Recently deleted\" on the Lists tab.", "Delete whole list"):
                 await host.Services.Lists.DeleteListAsync(_listId);
                 await Nav.BackAsync();
                 break;

@@ -32,11 +32,30 @@ public sealed class ListService(VaultSession session, IListRepository repo, Vaul
         await SaveAsync(list, RecordTypes.List, repo.SaveListAsync, ct);
     }
 
-    /// <summary>Deletes a list for the whole group (its months and items are hidden with it).</summary>
+    /// <summary>
+    /// Deletes a list for the whole group. Its months and items are hidden with it but kept, so
+    /// <see cref="RestoreListAsync"/> can bring the whole list back.
+    /// </summary>
     public async Task DeleteListAsync(string listId, CancellationToken ct = default)
     {
         var list = await RequireListAsync(listId, ct);
         list.IsDeleted = true;
+        await SaveAsync(list, RecordTypes.List, repo.SaveListAsync, ct);
+    }
+
+    /// <summary>Lists of a group that were deleted ("Recently deleted"), most recently deleted first.</summary>
+    public Task<IReadOnlyList<ShoppingList>> DeletedListsAsync(string familyId, CancellationToken ct = default) => repo.DeletedListsAsync(familyId, ct);
+
+    /// <summary>Brings a deleted list back for the whole group, with every month and item it had.</summary>
+    public async Task RestoreListAsync(string listId, CancellationToken ct = default)
+    {
+        var list = await repo.GetListAsync(listId, ct) ?? throw new ListRuleException("That list no longer exists.");
+        if (!list.IsDeleted)
+        {
+            return;
+        }
+
+        list.IsDeleted = false;
         await SaveAsync(list, RecordTypes.List, repo.SaveListAsync, ct);
     }
 
@@ -92,6 +111,14 @@ public sealed class ListService(VaultSession session, IListRepository repo, Vaul
         if (await PreviousMonthAsync(listId, period, ct) is { } previous)
         {
             items.AddRange(Rollover.For(list.Kind, await repo.ItemsAsync(listId, previous.Id, ct)).Select(c => Carry(list, month, c)));
+        }
+
+        // Starting again a month that was deleted: the month and its carried items reuse the deleted ones' ids, and
+        // a seed version would lose to those deletions on the other phones. Real versions win over them.
+        if (await repo.GetMonthAsync(month.Id, ct) is { IsDeleted: true })
+        {
+            session.Stamp(month);
+            items.ForEach(session.Stamp);
         }
 
         await repo.SaveMonthAsync(month, ct);
@@ -156,6 +183,23 @@ public sealed class ListService(VaultSession session, IListRepository repo, Vaul
         }
 
         return items.Count;
+    }
+
+    /// <summary>
+    /// Deletes one month of a list for the whole group, with its items (a month started by mistake). The list and its
+    /// other months stay. The month can be started again afterwards, copied fresh from the month before it.
+    /// </summary>
+    public async Task DeleteMonthAsync(string listId, string period, CancellationToken ct = default)
+    {
+        var month = await MonthAsync(listId, period, ct) ?? throw new ListRuleException("That month no longer exists.");
+        foreach (var item in await repo.ItemsAsync(listId, month.Id, ct))
+        {
+            item.IsDeleted = true;
+            await SaveAsync(item, RecordTypes.Item, repo.SaveItemAsync, ct);
+        }
+
+        month.IsDeleted = true;
+        await SaveAsync(month, RecordTypes.Month, repo.SaveMonthAsync, ct);
     }
 
     /// <summary>Monthly lists and expense lists have months; to-do lists don't.</summary>

@@ -106,7 +106,7 @@ public sealed partial class TodoViewModel(VaultHost host, Dialogs dialogs) : Obs
                 await host.Services.Lists.RenameListAsync(_listId, name);
                 await LoadAsync();
                 break;
-            case delete when await dialogs.ConfirmAsync(delete, $"Delete \"{Title}\" for everyone in the group? This can't be undone.", "Delete"):
+            case delete when await dialogs.ConfirmAsync(delete, $"Delete \"{Title}\" for everyone in the group? It can be brought back from \"Recently deleted\" on the Lists tab.", "Delete"):
                 await host.Services.Lists.DeleteListAsync(_listId);
                 await Nav.BackAsync();
                 break;
