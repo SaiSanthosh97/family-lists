@@ -74,7 +74,7 @@ public sealed class SyncScheduler(VaultHost host, AppSettings settings)
     /// <summary>The background job (also runs with no screen, after the data opens itself).</summary>
     public async Task BackgroundAsync(CancellationToken cancellationToken)
     {
-        if (await host.EnsureOpenAsync())
+        if (!NewApp.Moved && await host.EnsureOpenAsync())
         {
             await host.Services.Sync.SyncAllAsync(cancellationToken);
         }
@@ -175,6 +175,11 @@ public sealed class SyncScheduler(VaultHost host, AppSettings settings)
 
     private async Task<SyncReport> RunAsync(string? groupId = null)
     {
+        if (NewApp.Moved)
+        {
+            return new SyncReport(0, 0, []); // the new app is this phone in its groups now: never sync again
+        }
+
         if (!host.IsOpen || Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
         {
             return new SyncReport(0, 0, ["No internet connection."]);

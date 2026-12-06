@@ -8,6 +8,7 @@
     <Project Path="src/Components/Core.ClaudeReader/Core.ClaudeReader.csproj" />
     <Project Path="src/Components/Core.Common/Core.Common.csproj" />
     <Project Path="src/Components/Core.Families/Core.Families.csproj" />
+    <Project Path="src/Components/Core.Handover/Core.Handover.csproj" />
     <Project Path="src/Components/Core.Lists/Core.Lists.csproj" />
     <Project Path="src/Components/Core.Receipts/Core.Receipts.csproj" />
     <Project Path="src/Components/Core.Relay/Core.Relay.csproj" />

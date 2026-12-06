@@ -18,8 +18,8 @@
 
 		<!-- ApplicationDisplayVersion must match the GitHub release tag (v0.1.0) for update checks.
 		     ApplicationVersion must go up by one with every release. -->
-		<ApplicationDisplayVersion>0.2.1</ApplicationDisplayVersion>
-		<ApplicationVersion>4</ApplicationVersion>
+		<ApplicationDisplayVersion>0.3.0</ApplicationDisplayVersion>
+		<ApplicationVersion>5</ApplicationVersion>
 
 		<SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
 		<!-- Phones are ARM64; -p:EmulatorBuild=true builds the Release app for the x86-64 emulator. -->
@@ -43,6 +43,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\Components\Core.Sync\Core.Sync.csproj" />
+		<ProjectReference Include="..\..\Components\Core.Handover\Core.Handover.csproj" />
 		<ProjectReference Include="..\..\Components\Core.Bills\Core.Bills.csproj" />
 		<ProjectReference Include="..\..\Components\Core.ClaudeReader\Core.ClaudeReader.csproj" />
 		<ProjectReference Include="..\..\Components\Core.AppUpdater\Core.AppUpdater.csproj" />

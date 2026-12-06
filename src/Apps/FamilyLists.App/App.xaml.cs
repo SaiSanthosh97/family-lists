@@ -27,9 +27,13 @@ public partial class App : Application
     /// <summary>Called once the data is open and the main screens are showing.</summary>
     public void AfterOpen()
     {
-        if (_host.IsOpen)
+        if (_host.IsOpen && !Services.NewApp.Moved)
         {
             _scheduler.SetForeground(true);
+
+            // Family Lists' last release: offer the new app (at most once a day).
+            var services = IPlatformApplication.Current!.Services;
+            _ = Services.NewApp.OfferAsync(services.GetRequiredService<HttpClient>(), services.GetRequiredService<Services.Dialogs>());
         }
     }
 }

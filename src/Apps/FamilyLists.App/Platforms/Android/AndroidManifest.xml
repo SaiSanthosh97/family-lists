@@ -25,6 +25,9 @@
 	<uses-feature android:name="android.hardware.camera" android:required="false" />
 
 	<queries>
+		<!-- The new app Family Lists moved into (its signing certificate is checked before anything is handed over). -->
+		<package android:name="io.github.saisanthosh97.hometracker" />
+		<package android:name="io.github.saisanthosh97.hometracker.preview" />
 		<intent>
 			<action android:name="android.media.action.IMAGE_CAPTURE" />
 		</intent>
