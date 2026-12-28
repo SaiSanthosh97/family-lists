@@ -33,8 +33,12 @@ public sealed class SyncScheduler(VaultHost host, AppSettings settings)
 
     public void Start() => host.NeedsSend += () => _ = SendAsync();
 
+    /// <summary>The app is on screen.</summary>
+    public bool IsForeground { get; private set; }
+
     public void SetForeground(bool visible)
     {
+        IsForeground = visible;
         if (!visible)
         {
             _timer?.Stop();

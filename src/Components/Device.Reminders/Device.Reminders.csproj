@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Schedules the planned reminders as Android alarms (a few minutes early or late, so no extra permission), shows the notifications (details
+         hidden on the lock screen), and re-plans after a restart / clock change. Adapted from Travel Vault. -->
+    <TargetFrameworks>net10.0-android</TargetFrameworks>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+</Project>

@@ -4,6 +4,7 @@ using Android.Content.PM;
 using Android.OS;
 using FamilyLists.App.Services;
 using FamilyLists.Device.Files;
+using FamilyLists.Device.Reminders;
 
 namespace FamilyLists.App;
 
@@ -31,8 +32,24 @@ public class MainActivity : MauiAppCompatActivity
         _ = HandleAsync(intent);
     }
 
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        DownloadsPicker.OnResult(requestCode, resultCode, data);
+    }
+
     private static async Task HandleAsync(Intent? intent)
     {
+        if (intent?.GetStringExtra(ListReminders.ExtraListId) is { } listId)
+        {
+            intent.RemoveExtra(ListReminders.ExtraListId);
+            Inbox.OpenList = listId;
+            if (IPlatformApplication.Current?.Services.GetService<VaultHost>() is { IsOpen: true } host && Shell.Current?.CurrentState.Location.OriginalString.Contains("main", StringComparison.Ordinal) == true)
+            {
+                await Inbox.OpenTappedListAsync(host);
+            }
+        }
+
         if (intent is null || !SharedContent.IsShare(intent))
         {
             return;

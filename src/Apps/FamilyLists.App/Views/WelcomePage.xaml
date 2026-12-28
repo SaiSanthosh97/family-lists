@@ -12,7 +12,7 @@
                 <Label Text="Monthly groceries that copy forward, to-dos, and what you spent, shared with the people you live with. No accounts, free." HorizontalTextAlignment="Center" />
 
                 <Border Style="{StaticResource Card}" Padding="16" IsVisible="{Binding KeyLost}">
-                    <Label Text="This phone's lists can't be opened any more (the phone's security key was reset). Start again, then join your group to get them back." TextColor="{StaticResource Danger}" />
+                    <Label Text="This phone's lists can't be opened any more (the phone's security key was reset). Restore a backup, or start again and join your group to get them back." TextColor="{StaticResource Danger}" />
                 </Border>
 
                 <Label Text="Your name" Style="{StaticResource SectionLabel}" />
@@ -26,6 +26,10 @@
                 <Label Text="Invited by someone?" Style="{StaticResource SectionLabel}" Margin="0,20,0,0" />
                 <Label Text="If someone in your household already uses Family Lists, join their group instead." Style="{StaticResource Subtle}" />
                 <Button Text="I have an invite" Command="{Binding InvitedCommand}" Style="{StaticResource OutlineButton}" />
+
+                <Label Text="Used Family Lists before?" Style="{StaticResource SectionLabel}" Margin="0,20,0,0" />
+                <Label Text="With a backup you continue as the same person, with everything in it." Style="{StaticResource Subtle}" />
+                <Button Text="Restore a backup" Command="{Binding RestoreCommand}" Style="{StaticResource OutlineButton}" />
 
                 <Label Text="Your lists are stored encrypted on your phone. Phones in a group sync through a free relay (ntfy.sh) that only ever sees scrambled data." Style="{StaticResource Subtle}" Margin="0,16,0,0" />
             </VerticalStackLayout>

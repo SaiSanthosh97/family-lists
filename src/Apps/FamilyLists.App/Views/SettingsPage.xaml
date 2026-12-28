@@ -6,6 +6,7 @@
              x:Class="FamilyLists.App.Views.SettingsPage"
              x:DataType="vm:SettingsViewModel"
              Title="Settings">
+    <Grid>
     <ScrollView>
         <VerticalStackLayout Padding="16,8,16,32" Spacing="10">
             <Label Text="Your name" Style="{StaticResource SectionLabel}" />
@@ -23,6 +24,12 @@
             <Button Text="Add my Anthropic API key" Command="{Binding SetClaudeKeyCommand}" Style="{StaticResource OutlineButton}" IsVisible="{Binding HasClaudeKey, Converter={StaticResource Not}}" />
             <Button Text="Remove the key" Command="{Binding RemoveClaudeKeyCommand}" Style="{StaticResource LinkButton}" HorizontalOptions="Start" IsVisible="{Binding HasClaudeKey}" />
 
+            <Label Text="Backup" Style="{StaticResource SectionLabel}" />
+            <Label Text="Uninstalling the app or losing this phone deletes everything on it. A backup file brings it all back, as the same person in your groups, bill photos too. Keep it somewhere other than this phone, such as Google Drive." Style="{StaticResource Subtle}" />
+            <Label Text="{Binding BackupStatus}" />
+            <Button Text="Back up to Drive, email…" Command="{Binding ShareBackupCommand}" />
+            <Button Text="Save backup in Downloads" Command="{Binding BackUpToDownloadsCommand}" Style="{StaticResource OutlineButton}" />
+
             <Label Text="Updates" Style="{StaticResource SectionLabel}" />
             <Label Text="{Binding Version}" Style="{StaticResource Subtle}" />
             <Button Text="Check for updates" Command="{Binding CheckUpdatesCommand}" Style="{StaticResource OutlineButton}" />
@@ -34,4 +41,8 @@
             <Button Text="Erase everything on this phone" Command="{Binding EraseCommand}" Style="{StaticResource DangerButton}" Margin="0,24,0,0" />
         </VerticalStackLayout>
     </ScrollView>
+        <Grid IsVisible="{Binding IsBusy}" BackgroundColor="#66000000">
+            <ActivityIndicator IsRunning="{Binding IsBusy}" Color="White" VerticalOptions="Center" HorizontalOptions="Center" />
+        </Grid>
+    </Grid>
 </views:VaultPage>

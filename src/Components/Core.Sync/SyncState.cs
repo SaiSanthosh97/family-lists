@@ -37,8 +37,8 @@ public sealed record SyncOptions
 
     public TimeSpan CheckInEvery { get; init; } = TimeSpan.FromHours(6);
 
-    /// <summary>After a key rotation, keep reading the old topic this long for stragglers.</summary>
-    public TimeSpan OldTopicKeptFor { get; init; } = TimeSpan.FromDays(3);
+    /// <summary>After a key rotation, keep reading the old topic this long: phones that were off ask there for the new key.</summary>
+    public TimeSpan OldTopicKeptFor { get; init; } = TimeSpan.FromDays(60);
 }
 
 /// <summary>Typed helpers over the settings store for sync bookmarks.</summary>
@@ -84,7 +84,14 @@ internal static class Keys
     /// <summary>Before the replay window: the highest number seen (still read once, as the window's floor).</summary>
     public static string TheirSeq(string familyId, string memberId) => $"family.{familyId}.seq.{memberId}";
 
-    public static string TheirWindow(string familyId, string memberId) => $"family.{familyId}.window.{memberId}";
+    /// <summary>Before 0.3.1 there was one window for all keys; it is the starting point for the per-key ones.</summary>
+    public static string TheirWindowBefore(string familyId, string memberId) => $"family.{familyId}.window.{memberId}";
+
+    /// <summary>
+    /// Per key epoch, because each epoch has its own topic: a message still waiting on the old topic must not look
+    /// like a replay just because many newer ones were already read on the new topic.
+    /// </summary>
+    public static string TheirWindow(string familyId, string memberId, int epoch) => $"family.{familyId}.window.{memberId}.{epoch}";
 
     public static string Seen(string familyId, string memberId) => $"family.{familyId}.seen.{memberId}";
 
@@ -92,12 +99,21 @@ internal static class Keys
 
     public static string OldTopics(string familyId) => $"family.{familyId}.oldTopics";
 
+    /// <summary>A key change that may or may not have reached the relay; tried again with the same key and topic.</summary>
+    public static string PendingRotation(string familyId) => $"family.{familyId}.pendingRotation";
+
+    /// <summary>When this phone last asked the family to send everything again.</summary>
+    public static string LastAsked(string familyId) => $"family.{familyId}.lastAsked";
+
     public static string Invites(string familyId) => $"family.{familyId}.invites";
 
     public static string PendingJoins(string familyId) => $"family.{familyId}.pendingJoins";
 
     public const string OutgoingJoins = "joins.outgoing";
 }
+
+/// <summary>The key itself is in the key store under this epoch; it was sealed for exactly these members.</summary>
+internal sealed record PendingRotation(int Epoch, string Topic, List<string> Members);
 
 public sealed record OldTopic(string Topic, DateTimeOffset Until);
 

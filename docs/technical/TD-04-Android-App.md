@@ -47,3 +47,9 @@ Pages derive from `VaultPage`. It reloads the view model when a sync brings chan
   - reading and confirming a bill;
   - carrying the list over to next month.
 - **Logs:** sync results and problems go to the Android log with the tag `FamilyLists` (C-006).
+
+## Added in 0.3.1
+
+- **`ScanPage` / `QrCameraView`** (C-018): the camera's preview pictures go straight to ML Kit, one at a time; nothing is stored.
+- **Backup** (C-019): `Core.Backup` writes a zip with a plain header (salt, rounds), the records as stored and the bill photos, each sealed with AES-256-GCM. The key is PBKDF2-SHA256 of the password, 600,000 rounds. A restored phone keeps its member id and keys, and skips ahead in its message numbers so the others don't take its messages for replays. `DownloadsPicker` opens Android's file chooser in Downloads.
+- **`Notifications`** (C-020, C-021): shows `GroupNews` after a sync and schedules `ExpenseReminders` as inexact alarms, planned again after every change, sync, restart and clock change. On the lock screen only a general line is shown. Tapping opens the list.

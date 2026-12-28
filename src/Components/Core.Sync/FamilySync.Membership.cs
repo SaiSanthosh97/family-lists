@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using FamilyLists.Core.Common;
 using FamilyLists.Core.Families;
+using FamilyLists.Core.Relay;
 using FamilyLists.Core.Security;
 using FamilyLists.Core.Vault;
 
@@ -41,7 +42,7 @@ public sealed partial class FamilySync
 
     public async Task<InPersonInvite> CreateInPersonInviteAsync(string familyId, CancellationToken cancellationToken = default)
     {
-        var family = await RequireAdminFamilyAsync(familyId, cancellationToken);
+        var family = await RequireMemberFamilyAsync(familyId, cancellationToken);
         var invite = new InPersonInvite(
             Ids.New(), InviteCodec.NewJoinSecret(), family.Id, family.Name, family.RelayServer, family.RelayTopic, family.KeyEpoch,
             await CurrentKeyAsync(family, cancellationToken), Me, _session.DeviceKeys.Public.Signing, _session.Now + InviteCodec.InPersonLifetime);
@@ -56,37 +57,69 @@ public sealed partial class FamilySync
     /// </summary>
     public async Task<Family> JoinInPersonAsync(InPersonInvite invite, CancellationToken cancellationToken = default)
     {
-        if (await _families.GetAsync(invite.FamilyId, cancellationToken) is { } existing)
+        var known = await _families.GetAsync(invite.FamilyId, cancellationToken) is not null;
+        var provisional = await EnterAsync(
+            invite.FamilyId, invite.FamilyName, invite.RelayServer, invite.RelayTopic, invite.KeyEpoch, invite.FamilyKey,
+            invite.InviterMemberId, invite.InviterSigningKey, cancellationToken);
+        if (known)
         {
-            return existing;
+            return provisional;
         }
 
-        var provisional = new Family
-        {
-            Id = invite.FamilyId,
-            Name = invite.FamilyName,
-            RelayServer = invite.RelayServer,
-            RelayTopic = invite.RelayTopic,
-            KeyEpoch = invite.KeyEpoch,
-            CreatedAt = _session.Now,
-            Members =
-            [
-                new Member { MemberId = invite.InviterMemberId, DisplayName = "Admin", Role = MemberRole.Admin, SigningPublicKey = invite.InviterSigningKey, AgreementPublicKey = [] },
-                MeAsMember(),
-            ],
-        };
-
-        await SaveKeyAsync(provisional.Id, provisional.KeyEpoch, invite.FamilyKey, cancellationToken);
-        await _families.SaveAsync(provisional, cancellationToken); // version zero = not admitted yet
         var card = MemberCard.Of(Me, _session.DisplayName, _session.DeviceKeys.Public);
         var ctx = new Cycle(provisional, _relays.For(provisional.RelayServer));
         await PublishAsync(ctx, Kinds.Join, new JoinBody(card, invite.InviteId, Proof(invite.JoinSecret, card)), cancellationToken);
         return provisional;
     }
 
+    /// <summary>
+    /// Stores the key and a provisional family holding only the inviter, whose signature vouches for the family record
+    /// that arrives next (version zero = not admitted yet).
+    /// </summary>
+    private async Task<Family> EnterAsync(
+        string familyId, string name, string relayServer, string topic, int epoch, byte[] key, string inviterId, byte[] inviterSigningKey, CancellationToken ct)
+    {
+        if (await _families.GetAsync(familyId, ct) is { } existing)
+        {
+            // Restored from a backup made before the family's key changed: take the new key and topic from the
+            // invite, then ask for everything that was missed. (An inviter we know must still have the same key.)
+            // The same if two people changed the key at the same moment and this phone ended up on the other one.
+            if ((epoch > existing.KeyEpoch || (epoch == existing.KeyEpoch && topic != existing.RelayTopic))
+                && (existing.Find(inviterId) is not { } inviter || inviter.SigningPublicKey.AsSpan().SequenceEqual(inviterSigningKey)))
+            {
+                await SaveKeyAsync(existing.Id, epoch, key, ct);
+                existing.KeyEpoch = epoch;
+                existing.RelayTopic = topic;
+                existing.RelayServer = relayServer;
+                await _families.SaveAsync(existing, ct);
+                await _settings.SetAsync(Keys.LastSync(existing.Id), null, ct);
+            }
+
+            return existing;
+        }
+
+        var provisional = new Family
+        {
+            Id = familyId,
+            Name = name,
+            RelayServer = relayServer,
+            RelayTopic = topic,
+            KeyEpoch = epoch,
+            CreatedAt = _session.Now,
+            Members =
+            [
+                new Member { MemberId = inviterId, DisplayName = "Admin", Role = MemberRole.Admin, SigningPublicKey = inviterSigningKey, AgreementPublicKey = [] },
+                MeAsMember(),
+            ],
+        };
+        await SaveKeyAsync(familyId, epoch, key, ct);
+        await _families.SaveAsync(provisional, ct);
+        return provisional;
+    }
+
     private async Task HandleJoinAsync(Cycle ctx, Envelope envelope, byte[] box, byte[] signature, CancellationToken ct)
     {
-        if (envelope.BodyAs<JoinBody>() is not { } body || body.Member.MemberId != envelope.From || !ctx.Family.IsAdmin(Me))
+        if (envelope.BodyAs<JoinBody>() is not { } body || body.Member.MemberId != envelope.From || !Admitted(ctx.Family) || !ctx.Family.IsActiveMember(Me))
         {
             return;
         }
@@ -112,7 +145,7 @@ public sealed partial class FamilySync
 
     public async Task<RemoteInvite> CreateRemoteInviteAsync(string familyId, TimeSpan? lifetime = null, CancellationToken cancellationToken = default)
     {
-        var family = await RequireAdminFamilyAsync(familyId, cancellationToken);
+        var family = await RequireMemberFamilyAsync(familyId, cancellationToken);
         var invite = new RemoteInvite(
             Ids.New(), family.Id, family.Name, family.RelayServer, Family.NewTopic(), InviteCodec.NewJoinSecret(),
             Me, _session.DeviceKeys.Public.Signing, _session.DeviceKeys.Public.Agreement, _session.Now + (lifetime ?? InviteCodec.RemoteDefaultLifetime));
@@ -138,7 +171,7 @@ public sealed partial class FamilySync
         return SafetyCode.Compute(new DevicePublicKeys(invite.AdminSigningKey, invite.AdminAgreementKey), _session.DeviceKeys.Public, invite.JoinSecret);
     }
 
-    /// <summary>Admin side: reads join requests sent to this family's open remote invites.</summary>
+    /// <summary>Inviting side: reads join requests sent to this family's open remote invites.</summary>
     private async Task CheckRemoteJoinRequestsAsync(Family family, CancellationToken ct)
     {
         var invites = (await StoredInvitesAsync(family.Id, ct)).Where(i => i.Remote && !i.Used && i.ExpiresAt > _session.Now && i.JoinTopic is not null).ToList();
@@ -170,7 +203,7 @@ public sealed partial class FamilySync
 
                 if (opened is null || FromJson<JoinRequest>(Encoding.UTF8.GetString(opened)) is not { } request || request.InviteId != invite.InviteId
                     || !CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(request.Proof), Convert.FromBase64String(Proof(invite.JoinSecret, request.Member)))
-                    || pending.Any(p => p.Member.MemberId == request.Member.MemberId) || family.Find(request.Member.MemberId) is not null)
+                    || pending.Any(p => p.Member.MemberId == request.Member.MemberId) || (family.Find(request.Member.MemberId) is { } known && !SameActiveMember(known, request.Member)))
                 {
                     continue;
                 }
@@ -184,16 +217,20 @@ public sealed partial class FamilySync
         await _settings.SetJsonAsync(Keys.PendingJoins(family.Id), pending, ct);
     }
 
+    /// <summary>A member who restored an old backup may ask again to get the current key; nobody else can reuse their id.</summary>
+    private static bool SameActiveMember(Member known, MemberCard card) =>
+        known.IsActive && known.SigningPublicKey.AsSpan().SequenceEqual(card.Keys.Signing) && known.AgreementPublicKey.AsSpan().SequenceEqual(card.Keys.Agreement);
+
     public async Task<List<PendingJoin>> PendingJoinsAsync(string familyId, CancellationToken cancellationToken = default) =>
         await _settings.GetJsonAsync<List<PendingJoin>>(Keys.PendingJoins(familyId), cancellationToken) ?? [];
 
     /// <summary>
-    /// Admin approves after comparing the safety code: the member is added and receives the family key. Safe to
-    /// repeat: if sending the approval failed (no connection), approving again re-sends it to the same member.
+    /// The member who invited approves after comparing the safety code: the member is added and receives the group key.
+    /// Safe to repeat: if sending the approval failed (no connection), approving again re-sends it to the same member.
     /// </summary>
     public async Task ApproveJoinAsync(string familyId, string memberId, CancellationToken cancellationToken = default)
     {
-        var family = await RequireAdminFamilyAsync(familyId, cancellationToken);
+        var family = await RequireMemberFamilyAsync(familyId, cancellationToken);
         var pending = await PendingJoinsAsync(familyId, cancellationToken);
         var join = pending.FirstOrDefault(p => p.Member.MemberId == memberId) ?? throw new InvalidOperationException("No such join request.");
         var invite = (await StoredInvitesAsync(familyId, cancellationToken)).FirstOrDefault(i => i.InviteId == join.InviteId)
@@ -212,22 +249,32 @@ public sealed partial class FamilySync
             family = (await _families.GetAsync(familyId, cancellationToken))!;
         }
 
-        // The signed group record once (the joiner reads the group from it), compressed: an ntfy.sh message holds
-        // at most ~3.8 KB of text, and a group's member list with everyone's keys is most of that.
-        var familyChange = await _store.GetChangeAsync(FamilyType, family.Id, cancellationToken)
-            ?? SignedChange.Create(FamilyType, family.Id, family.Id, family.Version, Me, Json(family), _session.DeviceKeys);
-        var approval = new JoinApproval(family.KeyEpoch, Convert.ToBase64String(await CurrentKeyAsync(family, cancellationToken)), familyChange);
-        var box = RecipientBox.Seal(join.Member.Keys.Agreement, WireCodec.Gzip(Encoding.UTF8.GetBytes(Json(approval))), "join-ok/" + invite.InviteId);
-        await _relays.For(family.RelayServer).PublishAsync(invite.JoinTopic!, $"{JoinApprovedPrefix}{WireCodec.B64(box)}.{WireCodec.B64(_session.DeviceKeys.Sign(box))}", cancellationToken);
+        // The key and where to listen. The group record follows on the group's topic (queued by AdmitAsync, sent below),
+        // as for an invite by QR code. It is also added here when it fits, because versions before 0.3.1 read it from here.
+        var familyChange = await _store.GetChangeAsync(FamilyType, family.Id, cancellationToken);
+        var approval = new JoinApproval(family.KeyEpoch, Convert.ToBase64String(await CurrentKeyAsync(family, cancellationToken)), familyChange, family.Id, family.RelayTopic);
+        var text = ApprovalText(approval);
+        if (text.Length > NtfyRelay.MaxMessageLength)
+        {
+            text = ApprovalText(approval with { FamilyChange = null });
+        }
+
+        await _relays.For(family.RelayServer).PublishAsync(invite.JoinTopic!, text, cancellationToken);
 
         pending.RemoveAll(p => p.Member.MemberId == memberId);
         await _settings.SetJsonAsync(Keys.PendingJoins(familyId), pending, cancellationToken);
         await FlushAsync(familyId, cancellationToken);
+
+        string ApprovalText(JoinApproval body)
+        {
+            var box = RecipientBox.Seal(join.Member.Keys.Agreement, WireCodec.Gzip(Encoding.UTF8.GetBytes(Json(body))), "join-ok/" + invite.InviteId);
+            return $"{JoinApprovedPrefix}{WireCodec.B64(box)}.{WireCodec.B64(_session.DeviceKeys.Sign(box))}";
+        }
     }
 
     public async Task RejectJoinAsync(string familyId, string memberId, CancellationToken cancellationToken = default)
     {
-        var family = await RequireAdminFamilyAsync(familyId, cancellationToken);
+        var family = await RequireMemberFamilyAsync(familyId, cancellationToken);
         var pending = await PendingJoinsAsync(familyId, cancellationToken);
         if (pending.FirstOrDefault(p => p.Member.MemberId == memberId) is not { } join)
         {
@@ -322,18 +369,16 @@ public sealed partial class FamilySync
                 continue;
             }
 
-            if (approval?.FamilyChange is not { } change
-                || FromJson<Family>(change.Payload) is not { } family
-                || family.Id != invite.FamilyId || change.Id != family.Id || !family.IsActiveMember(Me))
+            // Versions before 0.3.1 send only the group record; the topic is in it.
+            var record = approval?.FamilyChange is { } change ? FromJson<Family>(change.Payload) : null;
+            if (approval?.Key is null || (approval.FamilyId ?? record?.Id) != invite.FamilyId || (approval.Topic ?? record?.RelayTopic) is not { } topic)
             {
                 continue;
             }
 
-            await SaveKeyAsync(family.Id, approval.Epoch, Convert.FromBase64String(approval.Key), ct);
-            await _families.SaveAsync(family, ct);
-            await _store.SaveChangeAsync(change, ct);
-
-            Tell(family.Id, $"You joined {family.Name}");
+            var family = await EnterAsync(
+                invite.FamilyId, invite.FamilyName, invite.RelayServer, topic, approval.Epoch, Convert.FromBase64String(approval.Key),
+                invite.AdminMemberId, invite.AdminSigningKey, ct);
             await _events.PublishAsync(new VaultChange(family.Id, FamilyType, family.Id, FromSync: true), ct);
             return JoinOutcome.Joined;
         }
@@ -343,18 +388,41 @@ public sealed partial class FamilySync
 
     // ------------------------------------------------------------------ removal, rotation, leaving
 
-    /// <summary>Admin removes a member: new key + topic, sealed to each remaining member; the removed phone gets nothing new.</summary>
+    /// <summary>
+    /// Any member removes another (C-016): new key + topic, sealed to each remaining member; the removed phone gets
+    /// nothing new. Everyone else keeps everything: each phone has its own full copy, and only access changes here.
+    /// Needs the relay: without a connection nothing changes and the error reaches the caller.
+    /// </summary>
     public async Task RemoveMemberAsync(string familyId, string memberId, CancellationToken cancellationToken = default)
     {
-        var family = await RequireAdminFamilyAsync(familyId, cancellationToken);
-        family.RemoveMember(memberId, Me, _session.Now);
-        await RotateAsync(family, cancellationToken);
+        await SyncFamilyAsync(familyId, cancellationToken); // someone else may have just changed the list
+        await _cycleGate.WaitAsync(cancellationToken);
+        try
+        {
+            var family = await RequireMemberFamilyAsync(familyId, cancellationToken);
+            if (memberId == Me)
+            {
+                throw new FamilyRuleException("Use “Leave group” to remove yourself.");
+            }
+
+            if (family.IsActiveMember(memberId))
+            {
+                await KeepBaseAsync(family, cancellationToken);
+                family.RemoveMember(memberId, Me, _session.Now);
+                await RotateAsync(family, cancellationToken);
+            }
+        }
+        finally
+        {
+            _cycleGate.Release();
+        }
     }
 
     /// <summary>
     /// Key rotation: epoch+1 with a fresh random key and topic. The new key is sealed separately to every remaining
     /// member's device key and announced on the OLD topic (where everyone still listens); members switch over.
     /// The removed device can read the announcement's envelope but not the key inside it.
+    /// Announced first and stored after, so a failed connection leaves the family as it was.
     /// </summary>
     private async Task RotateAsync(Family family, CancellationToken ct)
     {
@@ -362,14 +430,16 @@ public sealed partial class FamilySync
         var oldEpoch = family.KeyEpoch;
         var oldKey = await CurrentKeyAsync(family, ct);
 
-        family.RotateKeys(Me);
-        var newKey = AeadBox.NewKey();
+        // A try that failed halfway may still have reached the others: use the same key and topic again.
+        var remaining = family.ActiveMembers.Select(m => m.MemberId).Order(StringComparer.Ordinal).ToList();
+        var pending = await _settings.GetJsonAsync<PendingRotation>(Keys.PendingRotation(family.Id), ct);
+        var again = pending?.Epoch == oldEpoch + 1 && pending.Members.SequenceEqual(remaining, StringComparer.Ordinal);
+        family.RotateKeys(Me, again ? pending!.Topic : null);
+        var newKey = (again ? await KeyAsync(family.Id, family.KeyEpoch, ct) : null) ?? AeadBox.NewKey();
         await SaveKeyAsync(family.Id, family.KeyEpoch, newKey, ct);
+        await _settings.SetJsonAsync(Keys.PendingRotation(family.Id), new PendingRotation(family.KeyEpoch, family.RelayTopic, remaining), ct);
         _session.Stamp(family);
-        await _families.SaveAsync(family, ct);
-
         var familyChange = SignedChange.Create(FamilyType, family.Id, family.Id, family.Version, Me, Json(family), _session.DeviceKeys);
-        await _store.SaveChangeAsync(familyChange, ct);
 
         var sealedKeys = family.ActiveMembers
             .Where(m => m.MemberId != Me && m.AgreementPublicKey.Length > 0)
@@ -377,61 +447,130 @@ public sealed partial class FamilySync
         // Each announcement carries the signed group record and as many members' sealed keys as fit in one relay
         // message; a big group gets several. A phone acts on the one holding its key and ignores the rest.
         var relay = _relays.For(family.RelayServer);
-        foreach (var keys in SplitRekeyKeys(family, familyChange, sealedKeys, oldKey))
+        foreach (var announcement in await AnnouncementsAsync([.. sealedKeys]))
         {
-            var announcement = await EncodeAsync(family, Kinds.Rekey, new RekeyBody(family.KeyEpoch, family.RelayTopic, keys, familyChange), ct, oldEpoch, oldKey);
             await relay.PublishAsync(oldTopic, announcement, ct);
         }
 
         await RememberOldTopicAsync(family.Id, oldTopic, ct);
+        await _families.SaveAsync(family, ct);
+        await _store.SaveChangeAsync(familyChange, ct);
+        await _settings.SetAsync(Keys.PendingRotation(family.Id), null, ct);
         await _events.PublishAsync(new VaultChange(family.Id, FamilyType, family.Id, FromSync: true), ct);
-    }
 
-    private List<Dictionary<string, string>> SplitRekeyKeys(Family family, SignedChange familyChange, Dictionary<string, string> sealedKeys, byte[] oldKey)
-    {
-        bool Fits(Dictionary<string, string> keys) => WireCodec.Fits(
-            Envelope.Create(family.Id, Me, 9_999_999_999, HybridTimestamp.Zero, Kinds.Rekey, new RekeyBody(family.KeyEpoch, family.RelayTopic, keys, familyChange)),
-            oldKey,
-            _session.DeviceKeys);
-
-        var parts = new List<Dictionary<string, string>>();
-        var current = new Dictionary<string, string>();
-        foreach (var (memberId, key) in sealedKeys)
+        // One message if it fits, otherwise the keys are spread over several (each phone waits for the one with its key).
+        async Task<List<string>> AnnouncementsAsync(KeyValuePair<string, string>[] keys)
         {
-            current[memberId] = key;
-            if (current.Count > 1 && !Fits(current))
+            try
             {
-                current.Remove(memberId);
-                parts.Add(current);
-                current = new Dictionary<string, string> { [memberId] = key };
+                return [await EncodeAsync(family, Kinds.Rekey, new RekeyBody(family.KeyEpoch, family.RelayTopic, new(keys), familyChange), ct, oldEpoch, oldKey)];
+            }
+            catch (MessageTooLargeException) when (keys.Length > 1)
+            {
+                return [.. await AnnouncementsAsync(keys[..(keys.Length / 2)]), .. await AnnouncementsAsync(keys[(keys.Length / 2)..])];
             }
         }
-
-        parts.Add(current); // also when nobody else is left: the announcement still moves this phone's own record
-        return parts;
     }
 
+    /// <summary>
+    /// A key change (or a catch-up) from any active member. If two people changed the key at the same moment there are
+    /// two topics for one epoch; every phone picks the same one (the higher name), and whoever was on the other one
+    /// sends its records again.
+    /// </summary>
     private async Task HandleRekeyAsync(Cycle ctx, string topic, Member sender, RekeyBody rekey, CancellationToken ct)
     {
-        if (rekey.Epoch <= ctx.Family.KeyEpoch || !rekey.Family.Verify(sender.SigningPublicKey))
+        if (rekey.ForRequest is not null)
+        {
+            ctx.AnsweredRequests.Add(rekey.ForRequest);
+        }
+
+        var local = ctx.Family;
+        var change = rekey.Family;
+        if (rekey.Epoch < local.KeyEpoch || change.Type != FamilyType || change.Author != sender.MemberId || !change.Verify(sender.SigningPublicKey)
+            || FromJson<Family>(change.Payload) is not { } family || family.Id != local.Id || family.KeyEpoch != rekey.Epoch || family.RelayTopic != rekey.Topic)
         {
             return;
         }
 
-        if (rekey.Keys.TryGetValue(Me, out var sealedKey)
-            && _session.DeviceKeys.OpenSealed(Convert.FromBase64String(sealedKey), RekeyLabel(ctx.Family.Id, rekey.Epoch)) is { } newKey)
+        var newEpoch = rekey.Epoch > local.KeyEpoch;
+        var otherTopic = !newEpoch && rekey.Topic != local.RelayTopic;
+        if (!newEpoch && !otherTopic && !(rekey.CatchUp && change.VersionValue > local.Version))
         {
-            await SaveKeyAsync(ctx.Family.Id, rekey.Epoch, newKey, ct);
-            await ApplyChangeAsync(ctx, rekey.Family, ct);
-            await RememberOldTopicAsync(ctx.Family.Id, topic, ct);
+            return; // nothing new
+        }
+
+        if (family.Find(Me) is { IsActive: false })
+        {
+            await MarkRemovedAsync(family, ct); // no key for us: say so and stop syncing this family
             return;
         }
 
-        // No key for us: if the signed family record shows us removed, say so and stop syncing this family.
-        if (FromJson<Family>(rekey.Family.Payload) is { } family && family.Id == ctx.Family.Id && family.Find(Me) is { IsActive: false })
+        var moves = newEpoch || (otherTopic && string.CompareOrdinal(rekey.Topic, local.RelayTopic) > 0);
+        if (otherTopic && !moves)
         {
-            await MarkRemovedAsync(family, ct);
+            return; // the others come to our topic
         }
+
+        var before = await KeyAsync(local.Id, rekey.Epoch, ct);
+        if (moves)
+        {
+            if (!rekey.Keys.TryGetValue(Me, out var sealedKey)
+                || _session.DeviceKeys.OpenSealed(Convert.FromBase64String(sealedKey), RekeyLabel(local.Id, rekey.Epoch)) is not { } newKey)
+            {
+                return;
+            }
+
+            await SaveKeyAsync(local.Id, rekey.Epoch, newKey, ct);
+        }
+
+        _session.Versions.Observe(change.VersionValue);
+        if (!await ApplyFamilyAsync(ctx, change, ct, rekeyed: moves, catchUp: rekey.CatchUp))
+        {
+            if (moves && before is not null)
+            {
+                await SaveKeyAsync(local.Id, rekey.Epoch, before, ct);
+            }
+
+            return;
+        }
+
+        await _store.SaveChangeAsync(change, ct);
+        ctx.Received++;
+        if (moves)
+        {
+            await RememberOldTopicAsync(local.Id, topic, ct);
+            ctx.AskForState |= rekey.CatchUp || otherTopic;
+            ctx.SendState |= otherTopic;
+        }
+
+        await _events.PublishAsync(new VaultChange(local.Id, FamilyType, local.Id, FromSync: true), ct);
+    }
+
+    /// <summary>
+    /// Answers a phone that was away: the family as this phone knows it now and, if that phone still has an older key,
+    /// the current key sealed to it alone, on the topic where it still listens. It trusts one member's word here because
+    /// the changes in between may be gone or signed by people it never met; any member could make the same changes anyway.
+    /// </summary>
+    private async Task SendCatchUpAsync(Cycle ctx, string requestId, StateAsked asked, CancellationToken ct)
+    {
+        var family = ctx.Family;
+        if (family.Find(asked.From) is not { IsActive: true, AgreementPublicKey.Length: > 0 } member
+            || await KeyAsync(family.Id, asked.Epoch, ct) is not { } theirKey)
+        {
+            return;
+        }
+
+        var keys = new Dictionary<string, string>();
+        if (asked.Epoch < family.KeyEpoch)
+        {
+            keys[member.MemberId] = Convert.ToBase64String(
+                RecipientBox.Seal(member.AgreementPublicKey, await CurrentKeyAsync(family, ct), RekeyLabel(family.Id, family.KeyEpoch)));
+        }
+
+        var view = SignedChange.Create(FamilyType, family.Id, family.Id, family.Version, Me, Json(family), _session.DeviceKeys);
+        var body = new RekeyBody(family.KeyEpoch, family.RelayTopic, keys, view, CatchUp: true, ForRequest: requestId);
+        await ctx.Relay.PublishAsync(asked.Topic, await EncodeAsync(family, Kinds.Rekey, body, ct, asked.Epoch, theirKey), ct);
+        ctx.Sent++;
     }
 
     /// <summary>Leaves a family: tells the others, then deletes this family's data and keys from this phone.</summary>
@@ -492,10 +631,12 @@ public sealed partial class FamilySync
         Tell(family.Id, $"{card.DisplayName} joined {family.Name}");
     }
 
-    private async Task<Family> RequireAdminFamilyAsync(string familyId, CancellationToken ct)
+    private async Task<Family> RequireMemberFamilyAsync(string familyId, CancellationToken ct)
     {
         var family = await _families.GetAsync(familyId, ct) ?? throw new InvalidOperationException("Not a member of this group.");
-        return family.IsAdmin(Me) ? family : throw new FamilyRuleException("Only a group admin can do this.");
+        return Admitted(family) && family.IsActiveMember(Me) && !await IsRemovedAsync(familyId, ct)
+            ? family
+            : throw new FamilyRuleException("Only a group member can do this.");
     }
 
     private Member MeAsMember() => new()
@@ -535,6 +676,6 @@ public sealed partial class FamilySync
 
     private sealed record JoinRequest(string InviteId, MemberCard Member, string Proof);
 
-    /// <summary>Sent to an approved joiner, sealed to its device and gzipped. The group is read from the signed change.</summary>
-    private sealed record JoinApproval(int Epoch, string Key, SignedChange FamilyChange);
+    /// <summary>Sent to an approved joiner, sealed to its device and gzipped.</summary>
+    private sealed record JoinApproval(int Epoch, string Key, SignedChange? FamilyChange, string? FamilyId = null, string? Topic = null);
 }

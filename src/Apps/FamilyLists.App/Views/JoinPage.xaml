@@ -10,7 +10,7 @@
             <VerticalStackLayout Padding="16,8,16,32" Spacing="12">
                 <VerticalStackLayout Spacing="12" IsVisible="{Binding Waiting, Converter={StaticResource Not}}">
                     <Label Text="Next to them" Style="{StaticResource SectionLabel}" />
-                    <Label Text="Ask them to open Group → Show QR code, then take a photo of it." />
+                    <Label Text="Ask them to open Group → Show QR code, then point your camera at it. No photo needed." />
                     <Button Text="Scan the QR code" Command="{Binding ScanCommand}" />
                     <Label Text="Far away" Style="{StaticResource SectionLabel}" Margin="0,16,0,0" />
                     <Label Text="Copy the invite message they sent you (WhatsApp, SMS…), then tap below." />

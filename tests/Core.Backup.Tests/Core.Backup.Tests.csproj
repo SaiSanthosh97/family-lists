@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Components/Core.Backup/Core.Backup.csproj" />
+    <ProjectReference Include="../../src/Components/Storage.Sqlite/Storage.Sqlite.csproj" />
+  </ItemGroup>
+
+</Project>

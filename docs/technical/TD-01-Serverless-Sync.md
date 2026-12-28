@@ -62,3 +62,12 @@ Versions are hybrid logical clocks, and the last writer wins per record. A handl
 - concurrent edits resolving the same way on every phone.
 
 `NtfyRelay` has its own tests against a fake HTTP handler. The real relay was tested with the emulator and a console "second phone" built on the same libraries.
+
+## Members' changes and catching up (0.3.1, C-014 to C-017)
+
+- A group record signed by a member who isn't an admin is accepted only if it does nothing but add ordinary members, rename the group or mark members removed (`IsMemberChange`). Roles and currency need an admin. The exception is `TookOver`: the author removed every admin, and so is admin now.
+- **Base record:** before a non-admin signs, the last admin-signed record is kept beside it (`KeepBaseAsync`) and sent along, so a phone that missed it can still check what changed.
+- **At the same moment:** members the newer record doesn't know are merged back (`MergeMissingMembers`), removals are final (`KeepRemovals`), and of two topics for one key epoch every phone takes the higher name.
+- **Catch-up:** a phone that hears nothing for 11 hours asks again on its topic; old topics are read for 60 days. The answer is a `RekeyBody` with `CatchUp`, holding the group as the answering phone knows it and the current key sealed to the asking phone only. It trusts one member's word, who could have made the same changes anyway.
+- **Rotation:** the new key is announced before it is stored, so a failed connection changes nothing; a repeated try uses the same key and topic.
+- Limit: about 9 people per group, removed ones included, because the member list has to fit in one relay message.

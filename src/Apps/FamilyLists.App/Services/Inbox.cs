@@ -78,4 +78,20 @@ public static class Inbox
             return note;
         }
     }
+
+    /// <summary>The list to open for a tapped notification, taken once.</summary>
+    public static string? OpenList { get; set; }
+
+    /// <summary>Opens the list of a tapped notification, if the app is ready; otherwise the Lists screen does it later.</summary>
+    public static async Task OpenTappedListAsync(VaultHost host)
+    {
+        if (OpenList is { } id && host.IsOpen)
+        {
+            OpenList = null;
+            if (await host.Services.Lists.GetListAsync(id) is { IsDeleted: false } list)
+            {
+                await Nav.ListAsync(list);
+            }
+        }
+    }
 }

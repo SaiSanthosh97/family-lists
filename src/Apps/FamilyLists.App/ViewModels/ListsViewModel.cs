@@ -6,6 +6,7 @@ using FamilyLists.App.Views;
 using FamilyLists.Core.Families;
 using FamilyLists.Core.Lists;
 using FamilyLists.Core.Sync;
+using FamilyLists.Device.Reminders;
 
 namespace FamilyLists.App.ViewModels;
 
@@ -81,7 +82,7 @@ public sealed partial class ListsViewModel(VaultHost host, AppSettings settings,
 
         GroupName = removed.Contains(current.Id) ? $"{current.Name} (you were removed)" : current.Name;
         Waiting = !FamilySync.Admitted(current);
-        JoinRequests = current.IsAdmin(s.Session.MemberId) ? (await s.Sync.PendingJoinsAsync(current.Id)).Count : 0;
+        JoinRequests = (await s.Sync.PendingJoinsAsync(current.Id)).Count;
 
         var now = Period.Of(s.Session.Today);
         foreach (var list in await s.Lists.ListsAsync(current.Id))
@@ -110,6 +111,17 @@ public sealed partial class ListsViewModel(VaultHost host, AppSettings settings,
         NoExpenses = ExpenseLists.Count == 0;
         _deleted = await s.Lists.DeletedListsAsync(current.Id);
         HasDeleted = _deleted.Count > 0;
+
+        if (!settings.AskedForNotifications)
+        {
+            settings.AskedForNotifications = true;
+            if (!ListReminders.NotificationsAllowed)
+            {
+                _ = Permissions.RequestAsync<Permissions.PostNotifications>();
+            }
+        }
+
+        await Inbox.OpenTappedListAsync(host);
 
         // A note shared while the app was closed: open Import now that the data is ready.
         if (Inbox.HasNote && !Waiting)

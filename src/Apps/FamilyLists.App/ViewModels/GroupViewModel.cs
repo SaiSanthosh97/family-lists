@@ -11,7 +11,7 @@ using QRCoder;
 
 namespace FamilyLists.App.ViewModels;
 
-public sealed record MemberRow(string MemberId, string Name, string Detail, bool CanManage);
+public sealed record MemberRow(string MemberId, string Name, string Detail, bool CanManage, bool CanMakeAdmin);
 
 public sealed record PendingJoinRow(string MemberId, string Name, string SafetyCode);
 
@@ -32,6 +32,10 @@ public sealed partial class GroupViewModel(VaultHost host, AppSettings settings,
 
     [ObservableProperty]
     public partial bool IsAdmin { get; set; }
+
+    /// <summary>Every member can invite, rename and remove once their own join is complete.</summary>
+    [ObservableProperty]
+    public partial bool CanInvite { get; set; }
 
     [ObservableProperty]
     public partial string Status { get; set; } = "";
@@ -62,6 +66,7 @@ public sealed partial class GroupViewModel(VaultHost host, AppSettings settings,
         var s = host.Services;
         Members.Clear();
         Pending.Clear();
+        CanInvite = false;
         _group = settings.CurrentGroupId is { } id ? await s.Families.GetAsync(id) : null;
         HasGroup = _group is not null;
         if (_group is null)
@@ -72,6 +77,7 @@ public sealed partial class GroupViewModel(VaultHost host, AppSettings settings,
         var me = s.Session.MemberId;
         GroupName = _group.Name;
         IsAdmin = _group.IsAdmin(me);
+        CanInvite = FamilySync.Admitted(_group) && !await s.Sync.IsRemovedAsync(_group.Id);
         Currency = _group.Currency;
         foreach (var member in _group.ActiveMembers.OrderByDescending(m => m.MemberId == me).ThenBy(m => m.DisplayName))
         {
@@ -87,7 +93,7 @@ public sealed partial class GroupViewModel(VaultHost host, AppSettings settings,
                 detail = seen is { } t ? $"{role} · last seen {Display.Ago(s.Session.Now - t)}" : role;
             }
 
-            Members.Add(new MemberRow(member.MemberId, member.DisplayName, detail, IsAdmin && member.MemberId != me));
+            Members.Add(new MemberRow(member.MemberId, member.DisplayName, detail, CanInvite && member.MemberId != me, IsAdmin && member.Role != MemberRole.Admin));
         }
 
         foreach (var join in await s.Sync.PendingJoinsAsync(_group.Id))
@@ -202,7 +208,13 @@ public sealed partial class GroupViewModel(VaultHost host, AppSettings settings,
         }
 
         const string admin = "Make admin", remove = "Remove from group";
-        var choice = await dialogs.ChooseAsync(row.Name, admin, remove);
+        var choice = row.CanMakeAdmin ? await dialogs.ChooseAsync(row.Name, admin, remove) : await dialogs.ChooseAsync(row.Name, remove);
+        var text = $"Remove {row.Name}? Their phone gets nothing new from now on (the group key changes). What it already has stays on it. Nobody else loses anything.";
+        if (_group.IsOnlyAdmin(row.MemberId))
+        {
+            text += $"\n\n{row.Name} is the group's only admin. You become admin instead.";
+        }
+
         try
         {
             if (choice == admin)
@@ -210,15 +222,15 @@ public sealed partial class GroupViewModel(VaultHost host, AppSettings settings,
                 _group.SetRole(row.MemberId, MemberRole.Admin, host.Services.Session.MemberId);
                 await SaveGroupAsync();
             }
-            else if (choice == remove && await dialogs.ConfirmAsync(remove, $"Remove {row.Name}? Their phone gets nothing new from now on (the group key changes). What it already has stays on it.", "Remove"))
+            else if (choice == remove && await dialogs.ConfirmAsync(remove, text, "Remove"))
             {
                 IsBusy = true;
                 await host.Services.Sync.RemoveMemberAsync(_group.Id, row.MemberId);
             }
         }
-        catch (Exception ex) when (ex is FamilyRuleException or HttpRequestException)
+        catch (Exception ex) when (ex is FamilyRuleException or MessageTooLargeException or HttpRequestException or OperationCanceledException)
         {
-            await dialogs.AlertAsync(row.Name, ex is HttpRequestException ? "No internet connection. Try again." : ex.Message);
+            await dialogs.AlertAsync(row.Name, ex is HttpRequestException or OperationCanceledException ? "No internet connection, so nothing was changed. Try again." : ex.Message);
         }
         finally
         {

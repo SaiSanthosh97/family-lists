@@ -5,11 +5,12 @@ using FamilyLists.App.Views;
 using FamilyLists.Core.ClaudeReader;
 using FamilyLists.Core.Families;
 using FamilyLists.Core.Sync;
+using FamilyLists.Device.Files;
 
 namespace FamilyLists.App.ViewModels;
 
 /// <summary>
-/// Joining a group (from Travel Vault): scan the QR code on another member's phone (in person, joins at once), or
+/// Joining a group (from Travel Vault): point the camera at the QR code on another member's phone (in person, joins at once), or
 /// paste an invite message (read the 6-digit code to the person who sent it; joined after they approve).
 /// </summary>
 public sealed partial class JoinViewModel(VaultHost host, AppSettings settings, SyncScheduler scheduler, Dialogs dialogs) : ObservableObject
@@ -33,23 +34,10 @@ public sealed partial class JoinViewModel(VaultHost host, AppSettings settings, 
     {
         try
         {
-            if (await MediaPicker.Default.CapturePhotoAsync() is not { } photo)
+            if (await ScanPage.ScanAsync(text => text.StartsWith("fl1:", StringComparison.Ordinal)) is { } invite)
             {
-                return;
+                await UseAsync(invite);
             }
-
-            await using var stream = await photo.OpenReadAsync();
-            using var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer);
-            var codes = await host.Services.BarcodeScanner.ScanAsync(buffer.ToArray());
-            var text = codes.Select(c => c.Value).FirstOrDefault(v => v.StartsWith("fl1:", StringComparison.Ordinal));
-            if (text is null)
-            {
-                await dialogs.AlertAsync("Join a group", "No Family Lists invite was found in that photo. Hold the phone steady, close to the code, in good light.");
-                return;
-            }
-
-            await UseAsync(text);
         }
         catch (PermissionException)
         {
@@ -174,6 +162,12 @@ public sealed partial class SettingsViewModel(VaultHost host, AppSettings settin
     [ObservableProperty]
     public partial string Version { get; set; } = "";
 
+    [ObservableProperty]
+    public partial string BackupStatus { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsBusy { get; set; }
+
     private bool _loading;
 
     public async Task LoadAsync()
@@ -186,7 +180,59 @@ public sealed partial class SettingsViewModel(VaultHost host, AppSettings settin
             ? $"Key saved on this phone (encrypted). Bills are read with {ClaudeReceiptReader.DefaultModel}, a few cents each, billed to your Anthropic account."
             : "Off. Bills are read on the phone, for free. With your own Anthropic API key, Claude can read messy bills better.";
         Version = $"Version {UpdateService.CurrentVersion.ToString(3)}";
+        BackupStatus = await host.Services.Backup.LastBackupAsync() is { } last ? $"Last backup made: {Display.Ago(host.Services.Session.Now - last)}" : "No backup made yet";
         _loading = false;
+    }
+
+    [RelayCommand]
+    private Task BackUpToDownloadsAsync() => BackUpAsync(share: false);
+
+    [RelayCommand]
+    private Task ShareBackupAsync() => BackUpAsync(share: true);
+
+    private async Task BackUpAsync(bool share)
+    {
+        if (!share && !OperatingSystem.IsAndroidVersionAtLeast(29) && await Permissions.RequestAsync<Permissions.StorageWrite>() != PermissionStatus.Granted)
+        {
+            return;
+        }
+
+        if (await PasswordPage.AskAsync(choose: true) is not { } password)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        var name = $"family-lists-{DateTime.Now:yyyy-MM-dd-HHmm}.flbackup";
+        var path = BackupFiles.TemporaryPath(name);
+        try
+        {
+            await using (var output = new FileStream(path, FileMode.Create, FileAccess.ReadWrite))
+            {
+                await Task.Run(() => host.Services.Backup.ExportAsync(output, password));
+            }
+
+            if (share)
+            {
+                await Share.Default.RequestAsync(new ShareFileRequest("Backup", new ShareFile(path, "application/octet-stream")));
+            }
+            else
+            {
+                await using var input = File.OpenRead(path);
+                var where = await Downloads.SaveAsync(input, name, "application/octet-stream");
+                await dialogs.AlertAsync("Backup", $"Saved as {where}. To restore it, tap \"Restore a backup\" on the app's first screen and pick this file. If you lose this phone you lose this file too, so copy it somewhere else.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await dialogs.AlertAsync("Backup", "The backup couldn't be made. Check that the phone has free space and try again.");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        await LoadAsync();
     }
 
     partial void OnUseClaudeChanged(bool value)

@@ -1,3 +1,4 @@
+using FamilyLists.Core.Backup;
 using FamilyLists.Core.Bills;
 using FamilyLists.Core.Lists;
 using FamilyLists.Core.Relay;
@@ -32,6 +33,7 @@ public sealed class AppServices : IDisposable
         var photos = new FileVault(vault.FilesFolder);
         Bills = new BillService(Session, BillRepository, ListRepository, Lists, Events, photos, new SqliteFileKeyStore(db));
         Spending = new SpendingService(ListRepository, BillRepository);
+        Backup = new BackupService(Session, Families, new SqliteRecordStore(db), Bills, new SqliteSyncStore(db), Settings, Identity);
         TextRecognizer = new MlKitTextRecognizer();
         BarcodeScanner = new MlKitBarcodeScanner();
         PdfRasterizer = new AndroidPdfRasterizer();
@@ -71,6 +73,8 @@ public sealed class AppServices : IDisposable
     public BillService Bills { get; }
 
     public SpendingService Spending { get; }
+
+    public BackupService Backup { get; }
 
     public MlKitTextRecognizer TextRecognizer { get; }
 

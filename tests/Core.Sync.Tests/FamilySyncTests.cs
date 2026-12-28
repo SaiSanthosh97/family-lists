@@ -8,7 +8,7 @@ using FamilyLists.Core.Security;
 namespace FamilyLists.Core.Sync.Tests;
 
 /// <summary>End-to-end sync between simulated phones (Asha = creator/admin, Ravi, Meera) through a relay that forgets like ntfy.sh.</summary>
-public sealed class FamilySyncTests : IDisposable
+public sealed partial class FamilySyncTests : IDisposable
 {
     private const string Nov = "2026-11";
     private const string Dec = "2026-12";
@@ -323,6 +323,7 @@ public sealed class FamilySyncTests : IDisposable
         await asha.Sync.ApproveJoinAsync(group.Id, Assert.Single(await asha.Sync.PendingJoinsAsync(group.Id)).Member.MemberId);
 
         Assert.Equal(JoinOutcome.Joined, await cousin.Sync.CheckJoinAsync(invite.InviteId));
+        await cousin.SyncAsync();
         Assert.Equal(7, (await cousin.Families.GetAsync(group.Id))!.ActiveMembers.Count());
 
         // Removing someone sends the new key to everyone else, with the whole member list: that must fit too.

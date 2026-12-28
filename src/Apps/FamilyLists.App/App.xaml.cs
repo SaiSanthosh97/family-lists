@@ -7,12 +7,14 @@ public partial class App : Application
 {
     private readonly VaultHost _host;
     private readonly SyncScheduler _scheduler;
+    private readonly Notifications _notifications;
 
-    public App(VaultHost host, SyncScheduler scheduler)
+    public App(VaultHost host, SyncScheduler scheduler, Notifications notifications)
     {
         InitializeComponent();
         _host = host;
         _scheduler = scheduler;
+        _notifications = notifications;
         host.Notice += Dialogs.Toast;
     }
 
@@ -30,6 +32,7 @@ public partial class App : Application
         if (_host.IsOpen)
         {
             _scheduler.SetForeground(true);
+            _ = _notifications.ReplanAsync();
         }
     }
 }

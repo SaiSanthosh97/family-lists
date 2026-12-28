@@ -4,6 +4,7 @@
   </Folder>
   <Folder Name="/Components/">
     <Project Path="src/Components/Core.AppUpdater/Core.AppUpdater.csproj" />
+    <Project Path="src/Components/Core.Backup/Core.Backup.csproj" />
     <Project Path="src/Components/Core.Bills/Core.Bills.csproj" />
     <Project Path="src/Components/Core.ClaudeReader/Core.ClaudeReader.csproj" />
     <Project Path="src/Components/Core.Common/Core.Common.csproj" />
@@ -16,12 +17,14 @@
     <Project Path="src/Components/Core.Vault/Core.Vault.csproj" />
     <Project Path="src/Components/Device.BackgroundWork/Device.BackgroundWork.csproj" />
     <Project Path="src/Components/Device.Files/Device.Files.csproj" />
+    <Project Path="src/Components/Device.Reminders/Device.Reminders.csproj" />
     <Project Path="src/Components/Device.Security/Device.Security.csproj" />
     <Project Path="src/Components/Device.Vision/Device.Vision.csproj" />
     <Project Path="src/Components/Storage.Sqlite/Storage.Sqlite.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Core.AppUpdater.Tests/Core.AppUpdater.Tests.csproj" />
+    <Project Path="tests/Core.Backup.Tests/Core.Backup.Tests.csproj" />
     <Project Path="tests/Core.Bills.Tests/Core.Bills.Tests.csproj" />
     <Project Path="tests/Core.ClaudeReader.Tests/Core.ClaudeReader.Tests.csproj" />
     <Project Path="tests/Core.Common.Tests/Core.Common.Tests.csproj" />

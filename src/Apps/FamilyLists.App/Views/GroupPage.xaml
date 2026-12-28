@@ -17,7 +17,7 @@
                             <Label Text="{Binding Status}" Style="{StaticResource Subtle}" />
                             <HorizontalStackLayout Spacing="8">
                                 <Button Text="Sync now" Command="{Binding SyncNowCommand}" Style="{StaticResource LinkButton}" />
-                                <Button Text="Rename" Command="{Binding RenameCommand}" Style="{StaticResource LinkButton}" IsVisible="{Binding IsAdmin}" />
+                                <Button Text="Rename" Command="{Binding RenameCommand}" Style="{StaticResource LinkButton}" IsVisible="{Binding CanInvite}" />
                             </HorizontalStackLayout>
                         </VerticalStackLayout>
                     </Border>
@@ -43,9 +43,9 @@
                     </VerticalStackLayout>
 
                     <!-- Invite -->
-                    <VerticalStackLayout IsVisible="{Binding IsAdmin}" Spacing="8">
+                    <VerticalStackLayout IsVisible="{Binding CanInvite}" Spacing="8">
                         <Label Text="Invite someone" Style="{StaticResource SectionLabel}" />
-                        <Label Text="Next to you: show them a QR code to scan. Far away: send an invite message, then check a 6-digit code with them on a call before letting them in." Style="{StaticResource Subtle}" />
+                        <Label Text="Everyone in the group can invite. Next to you: show them a QR code to scan. Far away: send an invite message, then check a 6-digit code with them on a call before letting them in." Style="{StaticResource Subtle}" />
                         <Button Text="Show QR code" Command="{Binding InviteInPersonCommand}" />
                         <Button Text="Send an invite message" Command="{Binding InviteByMessageCommand}" Style="{StaticResource OutlineButton}" />
                         <Border IsVisible="{Binding ShowQr}" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="12" HorizontalOptions="Center">

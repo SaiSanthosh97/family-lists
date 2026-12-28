@@ -40,12 +40,14 @@ public class FamilyTests
         Assert.Throws<FamilyRuleException>(() => Family.Create(name, NewMember("a", "A"), Now));
 
     [Fact]
-    public void Only_admins_add_members_and_new_members_are_not_admins()
+    public void Members_add_members_and_new_members_are_not_admins()
     {
         var family = NewFamily();
         Assert.True(family.AddMember(NewMember("dad", "Dad"), approvedBy: "mom"));
         Assert.False(family.IsAdmin("dad"));
-        Assert.Throws<FamilyRuleException>(() => family.AddMember(NewMember("kid", "Kid"), approvedBy: "dad"));
+        Assert.True(family.AddMember(NewMember("kid", "Kid"), approvedBy: "dad"));
+        Assert.False(family.IsAdmin("kid"));
+        Assert.Throws<FamilyRuleException>(() => family.AddMember(NewMember("x", "X"), approvedBy: "stranger"));
     }
 
     [Fact]
@@ -77,14 +79,31 @@ public class FamilyTests
     }
 
     [Fact]
-    public void Members_cannot_remove_others_but_can_leave()
+    public void Any_member_can_remove_another_or_leave()
     {
         var family = NewFamily();
         family.AddMember(NewMember("dad", "Dad"), "mom");
         family.AddMember(NewMember("kid", "Kid"), "mom");
-        Assert.Throws<FamilyRuleException>(() => family.RemoveMember("kid", removedBy: "dad", Now));
+        Assert.Throws<FamilyRuleException>(() => family.RemoveMember("kid", removedBy: "stranger", Now));
+        family.RemoveMember("kid", removedBy: "dad", Now);
+        Assert.False(family.IsActiveMember("kid"));
+        Assert.False(family.IsAdmin("dad"));
         family.RemoveMember("dad", removedBy: "dad", Now);
         Assert.False(family.IsActiveMember("dad"));
+        Assert.Throws<FamilyRuleException>(() => family.RemoveMember("mom", removedBy: "kid", Now)); // already removed
+    }
+
+    [Fact]
+    public void Whoever_removes_the_only_admin_becomes_admin()
+    {
+        var family = NewFamily();
+        family.AddMember(NewMember("dad", "Dad"), "mom");
+        family.AddMember(NewMember("kid", "Kid"), "mom");
+        family.RemoveMember("mom", removedBy: "dad", Now);
+        family.RotateKeys("dad");
+        Assert.False(family.IsActiveMember("mom"));
+        Assert.True(family.IsAdmin("dad"));
+        Assert.False(family.IsAdmin("kid"));
     }
 
     [Fact]
@@ -101,13 +120,16 @@ public class FamilyTests
     }
 
     [Fact]
-    public void Rename_requires_admin()
+    public void Any_member_can_rename()
     {
         var family = NewFamily();
         family.AddMember(NewMember("dad", "Dad"), "mom");
         family.Rename("Sharmas", "mom");
         Assert.Equal("Sharmas", family.Name);
-        Assert.Throws<FamilyRuleException>(() => family.Rename("X", "dad"));
+        family.Rename("Our family", "dad");
+        Assert.Equal("Our family", family.Name);
+        Assert.Throws<FamilyRuleException>(() => family.Rename("X", "stranger"));
+        Assert.Throws<FamilyRuleException>(() => family.Rename("  ", "dad"));
     }
 }
 

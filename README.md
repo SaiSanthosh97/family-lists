@@ -6,8 +6,10 @@ A shared grocery and to-do app for a household. Lists live **on your phones**, s
 - **Shopping.** Tick things as they go in the cart; the other phones see the ticks within seconds while the app is open.
 - **Bills.** Take a photo of the receipt, or share one in from WhatsApp, Gmail or your files. The phone reads the lines and prices itself (Google ML Kit, offline). Matched items get their price; things you bought that weren't on the list are added, so next month's list includes them. Optionally, Claude can read the bill instead, using **your own** Anthropic API key, which stays on that phone. This is off by default.
 - **Spending is optional.** You get monthly totals, a breakdown per product and price history. No bill? Type the total in, or type a price on an item.
-- **Groups.** Invite by QR code in person, or send an invite text and approve the request after comparing a 6-digit safety code. One phone can be in several groups, and groups can't read each other's data (each has its own key). Removing someone changes the group's key.
+- **Groups.** Every member can invite, rename the group and remove someone. Invite by QR code in person (point the camera at it, no photo needed), or send an invite text and approve the request after comparing a 6-digit safety code. One phone can be in several groups, and groups can't read each other's data (each has its own key). Removing someone changes the group's key, and nobody else loses anything.
 - **Monthly expenses.** Rent, electricity, school fees, EMIs: each has an amount, an optional due day and a *paid* tick. Each month starts with last month's expenses and amounts, so nothing is forgotten, even a month you didn't open. You see what's paid, what's left and what's overdue, and each month's total over time.
+- **Notifications.** "Asha added to Groceries" once the addition has arrived, and a reminder the day before and on the day an unpaid expense is due.
+- **Backup.** One password-protected file with everything on the phone; restore it on a new phone or after reinstalling. Without the password nobody can open it, you included.
 - **To-do lists**, shared inside the same group.
 - **Import from Google Keep, Samsung Notes or any notes app.** Share the note to Family Lists, or copy and paste it. Checkboxes and bullets are cleaned up, quantities read, and you choose which list the items go on.
 
@@ -43,12 +45,14 @@ This is the same design as the author's *Travel Vault* and *Use It Before* apps,
 | [`Core.Vault`](src/Components/Core.Vault) | Session, change events, the synced-record contract |
 | [`Core.Relay`](src/Components/Core.Relay) | ntfy client: publish, fetch, live stream |
 | [`Core.Sync`](src/Components/Core.Sync) | Serverless sync: signed encrypted messages, joins, approvals, key rotation, catch-up |
+| [`Core.Backup`](src/Components/Core.Backup) | The password-protected backup file: writing, checking and restoring it |
 | [`Core.AppUpdater`](src/Components/Core.AppUpdater) | Update check against GitHub Releases, verified by SHA-256 |
 | [`Storage.Sqlite`](src/Components/Storage.Sqlite) | Encrypted SQLite (SQLite3 Multiple Ciphers), schema, repositories |
-| [`Device.Vision`](src/Components/Device.Vision) | Android: ML Kit text recognition and barcodes, PDF pages, photo shrinking |
+| [`Device.Vision`](src/Components/Device.Vision) | Android: ML Kit text recognition and barcodes, live QR scanning, PDF pages, photo shrinking |
 | [`Device.Security`](src/Components/Device.Security) | Android: Keystore-wrapped device key |
 | [`Device.BackgroundWork`](src/Components/Device.BackgroundWork) | Android: periodic background sync (JobScheduler) |
-| [`Device.Files`](src/Components/Device.Files) | Android: receiving a shared bill |
+| [`Device.Reminders`](src/Components/Device.Reminders) | Android: notifications and scheduled reminders |
+| [`Device.Files`](src/Components/Device.Files) | Android: receiving a shared bill, choosing a file in Downloads |
 
 `Core.*` and `Storage.*` are plain .NET and unit-tested on any PC. `Device.*` hold the Android code behind Core interfaces. The app is [`src/Apps/FamilyLists.App`](src/Apps/FamilyLists.App) (.NET 10 MAUI, MVVM).
 

@@ -1,6 +1,8 @@
 using FamilyLists.Core.Common;
+using FamilyLists.Core.Sync;
 using FamilyLists.Core.Vault;
 using FamilyLists.Device.BackgroundWork;
+using FamilyLists.Device.Reminders;
 using FamilyLists.Device.Security;
 using FamilyLists.Storage.Sqlite;
 
@@ -33,6 +35,9 @@ public sealed class VaultHost(AppSettings settings, HttpClient http) : IVaultCha
 
     /// <summary>Messages for the user from sync ("Ravi joined Our home").</summary>
     public event Action<string>? Notice;
+
+    /// <summary>Another member's new records are stored on this phone (called from the sync, not the main thread).</summary>
+    public event Action<RecordsAdded>? Added;
 
     /// <summary>Local changes were made: the scheduler sends them soon.</summary>
     public event Action? NeedsSend;
@@ -74,12 +79,29 @@ public sealed class VaultHost(AppSettings settings, HttpClient http) : IVaultCha
         }
     }
 
+    /// <summary>Restores a backup on a phone that isn't set up (or whose old data can't be opened).</summary>
+    public async Task RestoreAsync(Stream backup, string password)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            _services?.Dispose();
+            _services = null;
+            Attach(await Task.Run(() => Boot.RestoreAsync(backup, password)));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     /// <summary>Destroys the Keystore key (everything becomes unreadable), deletes all files and settings.</summary>
     public void EraseEverything()
     {
         _services?.Dispose();
         _services = null;
         BackgroundWork.SetEnabled(false);
+        ListReminders.ScheduleAll([]);
         Boot.EraseEverything();
         settings.Clear();
     }
@@ -114,6 +136,7 @@ public sealed class VaultHost(AppSettings settings, HttpClient http) : IVaultCha
     {
         _services = new AppServices(vault, http, this);
         _services.Sync.Notice += (_, message) => MainThread.BeginInvokeOnMainThread(() => Notice?.Invoke(message));
+        _services.Sync.Added += added => Added?.Invoke(added);
         BackgroundWork.SetEnabled(true);
     }
 }

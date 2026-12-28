@@ -21,6 +21,13 @@ public sealed class AppSettings
         set => P.Set("bills.claude", value);
     }
 
+    /// <summary>Android's notification question was shown (once, when a group is first open).</summary>
+    public bool AskedForNotifications
+    {
+        get => P.Get("notifications.asked", false);
+        set => P.Set("notifications.asked", value);
+    }
+
     public DateTimeOffset? LastUpdateCheck
     {
         get => P.Get("update.lastCheck", 0L) is var ms and > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;

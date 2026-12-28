@@ -62,8 +62,7 @@ public sealed class BillService(
         if (photo is { Length: > 0 })
         {
             var photoId = Ids.New();
-            var key = await photos.WriteAsync(bill.FamilyId, photoId, photo, ct);
-            await photoKeys.SaveAsync(photoId, bill.FamilyId, session.KeyRing.Protect(key, PhotoLabel(photoId)), session.Now, ct);
+            await StorePhotoAsync(bill.FamilyId, photoId, photo, ct);
             (bill.PhotoId, bill.PhotoOn) = (photoId, session.MemberId);
         }
 
@@ -237,6 +236,13 @@ public sealed class BillService(
         }
 
         return await photos.ReadAsync(bill.FamilyId, photoId, key, ct);
+    }
+
+    /// <summary>Keeps a photo encrypted on this phone (a new one, or one from a backup).</summary>
+    public async Task StorePhotoAsync(string familyId, string photoId, byte[] photo, CancellationToken ct = default)
+    {
+        var key = await photos.WriteAsync(familyId, photoId, photo, ct);
+        await photoKeys.SaveAsync(photoId, familyId, session.KeyRing.Protect(key, PhotoLabel(photoId)), session.Now, ct);
     }
 
     /// <summary>Price of each affected item = sum of the confirmed lines pointing at it; such items are bought.</summary>

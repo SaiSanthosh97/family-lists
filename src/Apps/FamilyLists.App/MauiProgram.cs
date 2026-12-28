@@ -17,7 +17,8 @@ public static class MauiProgram
             {
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
                 fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
-            });
+            })
+            .ConfigureMauiHandlers(handlers => handlers.AddHandler<QrCamera, QrCameraHandler>());
 
 #if DEBUG
         builder.Logging.AddDebug();
@@ -28,6 +29,7 @@ public static class MauiProgram
         services.AddSingleton<AppSettings>();
         services.AddSingleton<VaultHost>();
         services.AddSingleton<SyncScheduler>();
+        services.AddSingleton<Notifications>();
         services.AddSingleton<UpdateService>();
         services.AddSingleton<BillReading>();
         services.AddSingleton<Dialogs>();
@@ -62,10 +64,12 @@ public static class MauiProgram
 
         var app = builder.Build();
         BillReading.CleanUp();
+        BackupFiles.CleanUp();
 
         // Runs also when Android starts the app without a screen (the background job, after a restart).
         var scheduler = app.Services.GetRequiredService<SyncScheduler>();
         scheduler.Start();
+        app.Services.GetRequiredService<Notifications>().Start();
         BackgroundWork.Initialize(scheduler.BackgroundAsync);
         return app;
     }
